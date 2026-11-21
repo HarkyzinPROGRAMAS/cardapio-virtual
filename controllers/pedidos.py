@@ -2,26 +2,23 @@ import base64
 import io
 import qrcode
 
-from flask import Blueprint, jsonify, request, render_template
+from flask import Blueprint, jsonify, request
+from flask_login import current_user
 
 from services.pedido_service import (
     listar_pedidos as buscar_pedidos,
     criar_pedido as criar_pedido_service,
     atualizar_status_pedido as atualizar_status_service,
-    registrar_pagamento as registrar_pagamento_service
+    registrar_pagamento as registrar_pagamento_service,
+    arquivar_pedido as arquivar_pedido_service
 )
 
-from auth import equipe_required
+from auth import ADMIN, CAIXA, equipe_required, perfis_required
 
 pedidos_bp = Blueprint("pedidos", __name__)
-@pedidos_bp.route("/painel-pedidos", methods=["GET"])
-@equipe_required
-def painel_pedidos():
-    return render_template("pedidos.html")
-
 @pedidos_bp.route("/qr-codes", methods=["GET"])
 @equipe_required
-def pagina_qr_codes():
+def listar_qr_codes():
     mesas = []
     base_url = request.host_url.rstrip("/")
 
@@ -43,7 +40,7 @@ def pagina_qr_codes():
             "imagem": imagem_base64
         })
 
-    return render_template("qr_codes.html", mesas=mesas)
+    return jsonify(mesas)
 
 @pedidos_bp.route("/pedidos", methods=["GET"])
 @equipe_required
@@ -87,7 +84,8 @@ def atualizar_status_controller(pedido_id):
 
     pedido, erro, status_http = atualizar_status_service(
         pedido_id,
-        novo_status
+        novo_status,
+        current_user.perfil
     )
 
     if erro:
@@ -107,7 +105,7 @@ def atualizar_status_controller(pedido_id):
     "/pedidos/<int:pedido_id>/pagamento",
     methods=["POST"]
 )
-@equipe_required
+@perfis_required(ADMIN, CAIXA)
 def registrar_pagamento_controller(pedido_id):
     dados = request.get_json(silent=True) or {}
     metodo = str(dados.get("metodo", "")).strip()
@@ -127,6 +125,27 @@ def registrar_pagamento_controller(pedido_id):
             "pedido_id": pagamento.pedido_id,
             "metodo": pagamento.metodo,
             "valor": str(pagamento.valor),
-            "pago_em": pagamento.pago_em.isoformat(),
+            "pago_em": pagamento.pago_em.isoformat() + "Z",
+        }
+    }), status_http
+
+
+@pedidos_bp.route(
+    "/pedidos/<int:pedido_id>/arquivar",
+    methods=["PATCH"]
+)
+@perfis_required(ADMIN, CAIXA)
+def arquivar_pedido_controller(pedido_id):
+    pedido, erro, status_http = arquivar_pedido_service(pedido_id)
+
+    if erro:
+        return jsonify({"erro": erro}), status_http
+
+    return jsonify({
+        "mensagem": "Pedido retirado do painel com sucesso.",
+        "pedido": {
+            "id": pedido.id,
+            "status": pedido.status,
+            "arquivado": pedido.arquivado
         }
     }), status_http

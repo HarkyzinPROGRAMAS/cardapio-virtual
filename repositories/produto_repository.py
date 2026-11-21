@@ -22,3 +22,13 @@ def criar(nome, preco, disponivel, categoria="Outros"):
     db.session.commit()
 
     return produto
+
+
+def buscar_por_id(produto_id):
+    return db.session.get(models.Product, produto_id)
+
+
+def salvar(produto):
+    db.session.commit()
+
+    return produto

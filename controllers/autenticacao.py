@@ -1,19 +1,25 @@
-from flask import Blueprint, jsonify, request, session, render_template
+from flask import Blueprint, jsonify, request
+from flask_login import current_user, login_required, login_user, logout_user
 
 from services.autenticacao_service import autenticar_usuario
-from auth import obter_usuario_logado
 
 autenticacao_bp = Blueprint("autenticacao", __name__)
 
-@autenticacao_bp.route("/login", methods=["GET"])
-def pagina_login():
-    return render_template("login.html")
+
+def dados_usuario(usuario):
+    return {
+        "id": usuario.id,
+        "nome": usuario.nome,
+        "email": usuario.email,
+        "perfil": usuario.perfil,
+    }
+
 
 @autenticacao_bp.route("/login", methods=["POST"])
 def login():
     dados = request.get_json(silent=True) or {}
 
-    email = str(dados.get("email", "")).strip()
+    email = str(dados.get("email", "")).strip().lower()
     senha = str(dados.get("senha", ""))
 
     usuario, erro, status = autenticar_usuario(email, senha)
@@ -21,41 +27,23 @@ def login():
     if erro:
         return jsonify({"erro": erro}), status
 
-    session.clear()
-    session["usuario_id"] = usuario.id
+    login_user(usuario)
 
     return jsonify({
         "mensagem": "Login realizado com sucesso.",
-        "usuario": {
-            "id": usuario.id,
-            "nome": usuario.nome,
-            "email": usuario.email,
-            "perfil": usuario.perfil
-        }
+        "usuario": dados_usuario(usuario),
     })
 
 
 @autenticacao_bp.route("/logout", methods=["POST"])
+@login_required
 def logout():
-    session.clear()
+    logout_user()
 
-    return jsonify({
-        "mensagem": "Logout realizado com sucesso."
-    })
+    return jsonify({"mensagem": "Logout realizado com sucesso."})
 
 
 @autenticacao_bp.route("/me", methods=["GET"])
+@login_required
 def usuario_logado():
-    usuario = obter_usuario_logado()
-
-    if not usuario:
-        return jsonify({
-            "erro": "Usuário não autenticado."
-        }), 401
-
-    return jsonify({
-        "id": usuario.id,
-        "nome": usuario.nome,
-        "email": usuario.email,
-        "perfil": usuario.perfil
-    })
+    return jsonify(dados_usuario(current_user))

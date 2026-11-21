@@ -2,6 +2,7 @@ from datetime import datetime
 
 from configdb import db
 
+from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 
 class Product(db.Model):
@@ -30,12 +31,18 @@ class Pedido(db.Model):
 
     status = db.Column(db.String(30), default="Pendente")
 
+    arquivado = db.Column(
+    db.Boolean,
+    nullable=False,
+    default=False,
+    server_default=db.false()
+    )
+
     total = db.Column(db.Numeric(10, 2), default=0)
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)
 
     itens = db.relationship("ItemPedido", backref="pedido", lazy=True)
     pagamento = db.relationship("Pagamento",backref="pedido",uselist=False)
-
 
 class ItemPedido(db.Model):
     __tablename__ = "itens_pedido"
@@ -65,7 +72,7 @@ class Pagamento(db.Model):
     pago_em = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-class Usuario(db.Model):
+class Usuario(UserMixin, db.Model):
     __tablename__ = "usuarios"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -77,7 +84,7 @@ class Usuario(db.Model):
     senha_hash = db.Column(db.String(255), nullable=False)
 
     
-    perfil = db.Column(db.String(20), nullable=False, default="FUNCIONARIO")
+    perfil = db.Column(db.String(20), nullable=False, default="ATENDENTE")
 
     ativo = db.Column(db.Boolean, default=True)
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)

@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from repositories.pedido_repository import (
@@ -6,16 +7,9 @@ from repositories.pedido_repository import (
     criar_pedido as salvar_pedido,
     buscar_pedido_por_id,
     atualizar_status as salvar_status,
-    registrar_pagamento as salvar_pagamento
+    registrar_pagamento as salvar_pagamento,
+    arquivar_pedido as salvar_arquivamento
 )
-
-
-from repositories.pedido_repository import (
-    listar_pedidos as buscar_pedidos,
-    buscar_produto_por_id,
-    criar_pedido as salvar_pedido
-)
-
 
 def listar_pedidos(status=""):
     pedidos = buscar_pedidos(status)
@@ -38,7 +32,7 @@ def listar_pedidos(status=""):
             pagamento = {
                 "metodo": pedido.pagamento.metodo,
                 "valor": str(pedido.pagamento.valor),
-                "pago_em": pedido.pagamento.pago_em.isoformat(),
+                "pago_em": pedido.pagamento.pago_em.isoformat() + "Z",
             }
 
         resultado.append({
@@ -48,17 +42,25 @@ def listar_pedidos(status=""):
             "telefone": pedido.telefone_cliente,
             "status": pedido.status,
             "total": str(pedido.total),
-            "criado_em": pedido.criado_em.isoformat(),
+            "criado_em": pedido.criado_em.isoformat() + "Z",
             "itens": itens,
             "pagamento": pagamento,
         })
 
     return resultado
 
-
 def criar_pedido(dados):
+    valor_mesa = dados.get("numero_mesa")
+
     try:
-        numero_mesa = int(dados.get("numero_mesa"))
+        if isinstance(valor_mesa, bool):
+            raise ValueError
+
+        numero_mesa = int(valor_mesa)
+
+        if isinstance(valor_mesa, float) and not valor_mesa.is_integer():
+            raise ValueError
+
     except (TypeError, ValueError):
         return None, "Informe um número de mesa válido.", 400
 
@@ -66,14 +68,34 @@ def criar_pedido(dados):
         dados.get("nome_cliente", "")
     ).strip()
 
-    telefone_cliente = str(
-        dados.get("telefone_cliente", "")
-    ).strip() or None
+    telefone_recebido = str(
+        dados.get("telefone_cliente") or ""
+    ).strip()
+
+    if telefone_recebido:
+        if not re.fullmatch(r"[0-9() -]+", telefone_recebido):
+            return None, "Telefone inválido.", 400
+
+        telefone_cliente = re.sub(
+            r"[() -]",
+            "",
+            telefone_recebido
+        )
+
+        if (
+            len(telefone_cliente) != 11
+            or not telefone_cliente.isdigit()
+            or telefone_cliente[2] != "9"
+        ):
+            return None, "Informe um celular válido no formato (DDD) 9XXXX-XXXX.", 400
+
+    else:
+        telefone_cliente = None
 
     itens_recebidos = dados.get("itens", [])
 
-    if numero_mesa <= 0:
-        return None, "O número da mesa deve ser maior que zero.", 400
+    if numero_mesa < 1 or numero_mesa > 10:
+        return None, "O número da mesa deve estar entre 1 e 10.", 400
 
     if not nome_cliente:
         return None, "Informe o nome do cliente.", 400
@@ -122,7 +144,14 @@ def criar_pedido(dados):
 
     return pedido, None, 201
 
-def atualizar_status_pedido(pedido_id, novo_status):
+STATUS_POR_PERFIL = {
+    "ADMIN": {"Pendente", "Em preparo", "Pronto", "Finalizado", "Cancelado"},
+    "COZINHA": {"Em preparo", "Pronto"},
+    "ATENDENTE": {"Finalizado", "Cancelado"},
+    "CAIXA": {"Finalizado", "Cancelado"},
+}
+
+def atualizar_status_pedido(pedido_id, novo_status, perfil="ADMIN"):
     status_permitidos = [
         "Pendente",
         "Em preparo",
@@ -134,15 +163,31 @@ def atualizar_status_pedido(pedido_id, novo_status):
     if novo_status not in status_permitidos:
         return None, "Status inválido.", 400
 
+    if novo_status not in STATUS_POR_PERFIL.get(perfil, set()):
+        return None, f"O perfil {perfil} não pode definir o status {novo_status}.", 403
+
     pedido = buscar_pedido_por_id(pedido_id)
 
     if not pedido:
         return None, "Pedido não encontrado.", 404
 
+    if pedido.arquivado:
+        return None, "Este pedido já foi retirado do painel.", 400
+
+    transicoes_permitidas = {
+        "Pendente": ["Em preparo", "Cancelado"],
+        "Em preparo": ["Pronto", "Cancelado"],
+        "Pronto": ["Finalizado"],
+        "Finalizado": [],
+        "Cancelado": [],
+    }
+
+    if novo_status not in transicoes_permitidas[pedido.status]:
+        return None, "Não é permitido realizar essa mudança de status.", 400
+
     pedido = salvar_status(pedido, novo_status)
 
     return pedido, None, 200
-
 
 def registrar_pagamento(pedido_id, metodo):
     metodos_permitidos = ["Pix", "Dinheiro", "Cartão"]
@@ -155,9 +200,34 @@ def registrar_pagamento(pedido_id, metodo):
     if not pedido:
         return None, "Pedido não encontrado.", 404
 
+    if pedido.arquivado:
+        return None, "Este pedido já foi retirado do painel.", 400
+
+    if pedido.status == "Cancelado":
+        return None, "Não é possível registrar pagamento para um pedido cancelado.", 400
+
     if pedido.pagamento:
         return None, "Este pedido já possui um pagamento registrado.", 400
 
     pagamento = salvar_pagamento(pedido, metodo)
 
     return pagamento, None, 201
+
+def arquivar_pedido(pedido_id):
+    pedido = buscar_pedido_por_id(pedido_id)
+
+    if not pedido:
+        return None, "Pedido não encontrado.", 404
+
+    if pedido.arquivado:
+        return None, "Este pedido já foi retirado do painel.", 400
+
+    if pedido.status not in ["Finalizado", "Cancelado"]:
+        return None, "Somente pedidos finalizados ou cancelados podem ser arquivados.", 400
+
+    if pedido.status == "Finalizado" and not pedido.pagamento:
+        return None, "O pagamento precisa estar registrado para arquivar o pedido.", 400
+
+    pedido = salvar_arquivamento(pedido)
+
+    return pedido, None, 200

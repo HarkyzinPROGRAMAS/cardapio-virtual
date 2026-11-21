@@ -2,8 +2,14 @@ from decimal import Decimal, InvalidOperation
 
 from repositories.produto_repository import (
     listar_todos,
-    criar as criar_produto_no_banco
+    buscar_por_id,
+    criar as criar_produto_no_banco,
+    salvar as salvar_produto
 )
+
+CATEGORIAS_VALIDAS = [
+    "Cafe", "Bebidas", "Salgados", "Doces", "Extras", "Lanches", "Outros"
+]
 
 
 def listar_produtos():
@@ -48,3 +54,38 @@ def criar_produto(dados):
     )
 
     return produto, None
+
+
+def atualizar_produto(produto_id, dados):
+    produto = buscar_por_id(produto_id)
+
+    if not produto:
+        return None, "Produto não encontrado.", 404
+
+    if "nome" in dados:
+        nome = str(dados["nome"]).strip()
+        if not nome:
+            return None, "O nome não pode ficar vazio.", 400
+        produto.nome = nome
+
+    if "preco" in dados:
+        try:
+            preco = Decimal(str(dados["preco"]))
+        except (InvalidOperation, ValueError):
+            return None, "O preço informado é inválido.", 400
+        if preco < 0:
+            return None, "O preço não pode ser negativo.", 400
+        produto.preco = preco
+
+    if "categoria" in dados:
+        categoria = str(dados["categoria"]).strip()
+        if categoria not in CATEGORIAS_VALIDAS:
+            return None, "Categoria inválida.", 400
+        produto.categoria = categoria
+
+    if "disponivel" in dados:
+        if not isinstance(dados["disponivel"], bool):
+            return None, "O campo 'disponivel' deve ser verdadeiro ou falso.", 400
+        produto.disponivel = dados["disponivel"]
+
+    return salvar_produto(produto), None, 200
