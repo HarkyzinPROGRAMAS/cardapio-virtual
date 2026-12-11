@@ -1,61 +1,53 @@
 from functools import wraps
 
-from flask import jsonify, session
+from flask import jsonify
+from flask_login import LoginManager, current_user
 
-import models
 from configdb import db
+import models
 
+ADMIN = "ADMIN"
+CAIXA = "CAIXA"
+COZINHA = "COZINHA"
+ATENDENTE = "ATENDENTE"
 
-def obter_usuario_logado():
-    usuario_id = session.get("usuario_id")
+PERFIS = (ADMIN, CAIXA, COZINHA, ATENDENTE)
 
-    if not usuario_id:
-        return None
+login_manager = LoginManager()
 
-    usuario = db.session.get(models.Usuario, usuario_id)
+@login_manager.user_loader
+def carregar_usuario(usuario_id):
+    usuario = db.session.get(models.Usuario, int(usuario_id))
 
-    if not usuario or not usuario.ativo:
-        session.clear()
+    if usuario is None or not usuario.ativo:
         return None
 
     return usuario
 
-
-def admin_required(funcao):
-    @wraps(funcao)
-    def rota_protegida(*args, **kwargs):
-        usuario = obter_usuario_logado()
-
-        if not usuario:
-            return jsonify({
-                "erro": "Faça login para acessar esta rota."
-            }), 401
-
-        if usuario.perfil != "ADMIN":
-            return jsonify({
-                "erro": "Acesso permitido somente para administradores."
-            }), 403
-
-        return funcao(*args, **kwargs)
-
-    return rota_protegida
+@login_manager.unauthorized_handler
+def nao_autenticado():
+    return jsonify({"erro": "Faça login para acessar esta rota."}), 401
 
 
-def equipe_required(funcao):
-    @wraps(funcao)
-    def rota_protegida(*args, **kwargs):
-        usuario = obter_usuario_logado()
+def perfis_required(*perfis_permitidos):
 
-        if not usuario:
-            return jsonify({
-                "erro": "Faça login para acessar esta página."
-            }), 401
+    def decorador(funcao):
+        @wraps(funcao)
+        def rota_protegida(*args, **kwargs):
+            if not current_user.is_authenticated:
+                return nao_autenticado()
 
-        if usuario.perfil not in ("ADMIN", "FUNCIONARIO"):
-            return jsonify({
-                "erro": "Acesso permitido somente à equipe."
-            }), 403
+            if current_user.perfil not in perfis_permitidos:
+                return jsonify({
+                    "erro": "Você não tem permissão para acessar esta rota."
+                }), 403
 
-        return funcao(*args, **kwargs)
+            return funcao(*args, **kwargs)
 
-    return rota_protegida
+        return rota_protegida
+
+    return decorador
+
+admin_required = perfis_required(ADMIN)
+caixa_required = perfis_required(ADMIN, CAIXA)
+equipe_required = perfis_required(*PERFIS)

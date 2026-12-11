@@ -11,7 +11,6 @@ from repositories.pedido_repository import (
     arquivar_pedido as salvar_arquivamento
 )
 
-
 def listar_pedidos(status=""):
     pedidos = buscar_pedidos(status)
 
@@ -49,7 +48,6 @@ def listar_pedidos(status=""):
         })
 
     return resultado
-
 
 def criar_pedido(dados):
     valor_mesa = dados.get("numero_mesa")
@@ -146,7 +144,14 @@ def criar_pedido(dados):
 
     return pedido, None, 201
 
-def atualizar_status_pedido(pedido_id, novo_status):
+STATUS_POR_PERFIL = {
+    "ADMIN": {"Pendente", "Em preparo", "Pronto", "Finalizado", "Cancelado"},
+    "COZINHA": {"Em preparo", "Pronto"},
+    "ATENDENTE": {"Finalizado", "Cancelado"},
+    "CAIXA": {"Finalizado", "Cancelado"},
+}
+
+def atualizar_status_pedido(pedido_id, novo_status, perfil="ADMIN"):
     status_permitidos = [
         "Pendente",
         "Em preparo",
@@ -157,6 +162,9 @@ def atualizar_status_pedido(pedido_id, novo_status):
 
     if novo_status not in status_permitidos:
         return None, "Status inválido.", 400
+
+    if novo_status not in STATUS_POR_PERFIL.get(perfil, set()):
+        return None, f"O perfil {perfil} não pode definir o status {novo_status}.", 403
 
     pedido = buscar_pedido_por_id(pedido_id)
 
@@ -181,7 +189,6 @@ def atualizar_status_pedido(pedido_id, novo_status):
 
     return pedido, None, 200
 
-
 def registrar_pagamento(pedido_id, metodo):
     metodos_permitidos = ["Pix", "Dinheiro", "Cartão"]
 
@@ -205,7 +212,6 @@ def registrar_pagamento(pedido_id, metodo):
     pagamento = salvar_pagamento(pedido, metodo)
 
     return pagamento, None, 201
-
 
 def arquivar_pedido(pedido_id):
     pedido = buscar_pedido_por_id(pedido_id)

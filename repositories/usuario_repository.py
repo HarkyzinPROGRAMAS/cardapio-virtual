@@ -10,6 +10,24 @@ def buscar_por_email(email):
     return usuario
 
 
+def buscar_por_id(usuario_id):
+    return db.session.get(models.Usuario, usuario_id)
+
+
+def atualizar_usuario(usuario, campos):
+    senha = campos.pop("senha", None)
+
+    for nome_campo, valor in campos.items():
+        setattr(usuario, nome_campo, valor)
+
+    if senha:
+        usuario.definir_senha(senha)
+
+    db.session.commit()
+
+    return usuario
+
+
 def criar_usuario(nome, email, senha, perfil):
     usuario = models.Usuario(
         nome=nome,

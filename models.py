@@ -2,6 +2,7 @@ from datetime import datetime
 
 from configdb import db
 
+from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 
 class Product(db.Model):
@@ -71,7 +72,7 @@ class Pagamento(db.Model):
     pago_em = db.Column(db.DateTime, default=datetime.utcnow)
 
 
-class Usuario(db.Model):
+class Usuario(UserMixin, db.Model):
     __tablename__ = "usuarios"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -83,7 +84,7 @@ class Usuario(db.Model):
     senha_hash = db.Column(db.String(255), nullable=False)
 
     
-    perfil = db.Column(db.String(20), nullable=False, default="FUNCIONARIO")
+    perfil = db.Column(db.String(20), nullable=False, default="ATENDENTE")
 
     ativo = db.Column(db.Boolean, default=True)
     criado_em = db.Column(db.DateTime, default=datetime.utcnow)
